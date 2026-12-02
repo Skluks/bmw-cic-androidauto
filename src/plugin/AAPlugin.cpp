@@ -1321,7 +1321,7 @@ static bool onLogs(void* obj, const bmw::Parcel&) {
  * The PluginApp/Parcel/BasicString<ushort> functions are looked up with dlsym, exactly
  * as in the build tested in the car: if a firmware lacks one of them the plugin still
  * loads and only the position forwarding is off. */
-enum { DATA_LOCATION = 230, DATA_LANGUAGE = 231 };
+enum { DATA_LOCATION = 230, DATA_LANGUAGE = 231, DATA_SPEED = 233, DATA_PARKBRAKE = 234 };
 typedef void (*AddDataUpdateHandler)(bmw::PluginApp*, unsigned, const Handler&);
 typedef void (*ActivateDataUpdate)(bmw::PluginApp*, unsigned, bool);
 typedef bool (*ReadWString)(const bmw::Parcel*, void*);
@@ -1386,6 +1386,38 @@ static bool onLanguage(void* obj, const bmw::Parcel& parcel) {
     }
     return true;
 }
+/* vehicle.speed / vehicle.parkingbrake: names from the same RHMI provider list as
+ * vehicle.location (CSpeedProvider, CParkingBrakeProvider in HmiMain; the BMW PIM app
+ * requests vehicle.parkingbrake and logs it with %d). NOT car-tested: the value format
+ * is assumed to be a wide string holding a decimal number, like vehicle.location. The
+ * raw value is logged (logs on) so a car test can confirm format and units. libcicaa only
+ * uses it when sensors.txt says "on". */
+static long g_veh_log_ms[2];
+static bool on_vehicle_value(const bmw::Parcel& parcel, int kind, int idx, const char* tag) {
+    unsigned ws[4] = {0, 0, 0, 0};
+    char text[32]; unsigned n = 0;
+    g_vd.ctor(ws);
+    const unsigned short* w = g_vd.read(&parcel, ws) ? g_vd.c_str(ws) : 0;
+    for (; w && w[n] && n + 1 < sizeof text; ++n) text[n] = (char)w[n];
+    text[n] = 0;
+    g_vd.dtor(ws);
+    if (g_logs && (unsigned long)(mono_ms() - g_veh_log_ms[idx]) >= 1000UL) {
+        char b[80]; unsigned k = put_str(b, 0, tag);
+        k = put_str(b, k, w ? text : "(read failed)"); b[k] = 0;
+        alog(b); g_veh_log_ms[idx] = mono_ms();
+    }
+    const char* p = text; int v;
+    while (*p == ' ') ++p;
+    if (!w || !parse_int(&p, &v)) return true;
+    if (g_aa_input && g_aa_busy && g_aa_busy()) g_aa_input(kind, v, 0);
+    return true;
+}
+static bool onSpeed(void*, const bmw::Parcel& parcel) {
+    return on_vehicle_value(parcel, CICAA_IN_SPEED, 0, "SPEED raw=");
+}
+static bool onParkBrake(void*, const bmw::Parcel& parcel) {
+    return on_vehicle_value(parcel, CICAA_IN_PARKBRAKE, 1, "PARKBRAKE raw=");
+}
 static void location_init(bmw::PluginApp* app) {
     void* self = dlopen(0, 2);
     AddDataUpdateHandler add = 0;
@@ -1401,6 +1433,8 @@ static void location_init(bmw::PluginApp* app) {
     if (add && g_vd.activate && g_vd.read && g_vd.ctor && g_vd.dtor && g_vd.c_str) {
         Handler h; h.object = app; h.stub = &onLocation;
         add(app, DATA_LOCATION, h);
+        h.stub = &onSpeed;     add(app, DATA_SPEED, h);
+        h.stub = &onParkBrake; add(app, DATA_PARKBRAKE, h);
         g_vd.ok = 1;
     }
     if (add && g_vd.activate && (g_lang_u32 || g_vd.ok)) {
@@ -1412,7 +1446,10 @@ static void location_init(bmw::PluginApp* app) {
     alog_val("CIC language data update", g_lang_ok);
 }
 static void location_activate(bmw::PluginApp* app) {
-    if (g_vd.ok) g_vd.activate(app, DATA_LOCATION, true);
+    if (!g_vd.ok) return;
+    g_vd.activate(app, DATA_LOCATION, true);
+    g_vd.activate(app, DATA_SPEED, true);
+    g_vd.activate(app, DATA_PARKBRAKE, true);
 }
 static void language_activate(bmw::PluginApp* app) {
     if (g_lang_ok && app && !g_lang_act) { g_lang_act = 1; g_vd.activate(app, DATA_LANGUAGE, true); }

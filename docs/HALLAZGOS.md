@@ -148,3 +148,19 @@ este repo con GCC para SH4). Las direcciones marcadas *C16A* son de ese HmiMain
 - PDC: `sensors.PDCStatus` y `driving.gear` como `raDataRequestModel` se registran, pero nunca
   llegan datos; por CDS (`cdsAddPropertyChangedEventHandler`, `cdsGetPropertyAsync`) tampoco
   responde nada a un plugin local.
+
+## 8. Sensores del coche → teléfono (velocidad, freno de mano) — SIN PROBAR EN COCHE
+- HmiMain 9283417A, lista RHMI del mismo proveedor que `vehicle.location`: `vehicle.speed`
+  (`CSpeedProvider`) y `vehicle.parkingbrake` (`CParkingBrakeProvider`; la app PIM de BMW lo pide
+  con `<raDataRequestModel id="428" modelType="vehicle.parkingbrake"/>` y lo registra con `%d`).
+  Nombres verificados estáticamente; **formato y unidades no verificados** (se asume wide string
+  decimal como `vehicle.location`, velocidad en km/h, freno 0 = suelto).
+- `AAPlugin.xml`: ids 233 (`vehicle.speed`) y 234 (`vehicle.parkingbrake`). Con logs activados
+  el plugin escribe `SPEED raw=` / `PARKBRAKE raw=` una vez por segundo para comprobarlo.
+- libcicaa: solo con `sensors.txt` = `on` (por defecto apagado) anuncia SPEED(3) y
+  PARKING_BRAKE(7), envía SpeedData (m/s·1000) y ParkingBrakeData, y DRIVING_STATUS pasa a 31
+  (restringido) desde 5 km/h sin freno de mano, y vuelve a 0 a 0 km/h o con freno puesto.
+- Marcha (GEAR): no hay fuente utilizable. `driving.gear` por RHMI y la vía CDS no dan datos
+  (apartado 7); queda la vía del proxy `CPxyVehicle::CGearBox`, sin investigar.
+- Prueba en coche: logs on + `sensors.txt` on, mirar `SPEED raw=` parado / en marcha y
+  `PARKBRAKE raw=` con freno puesto/suelto; en AA, el teclado/listas deben bloquearse en marcha.

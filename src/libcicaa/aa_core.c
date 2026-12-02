@@ -302,6 +302,19 @@ static int gps_off(void)
     while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
     return (p[0] == 'o' || p[0] == 'O') && (p[1] == 'f' || p[1] == 'F');
 }
+/* sensors.txt: "on" = announce SPEED(3) and PARKING_BRAKE(7) and let DRIVING_STATUS follow
+ * them. Default off: the CIC sources (RHMI vehicle.speed / vehicle.parkingbrake) are not
+ * car-tested yet. Read at each connection. */
+static int g_sensors_on;
+static int g_drv_moving = -1;              /* last DRIVING_STATUS sent: -1 none, 0 parked, 1 moving */
+static int g_pbrake = -1;                  /* last parking brake value, -1 unknown */
+static int sensors_on(void)
+{
+    char b[16]; const char *p = b;
+    if (!read_small(AAP_SENSORS_TXT, b, sizeof b)) return 0;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    return (p[0] == 'o' || p[0] == 'O') && (p[1] == 'n' || p[1] == 'N');
+}
 /* driver.txt: "right" for right-hand drive; anything else (or no file) = left. */
 static int driver_right(void)
 {
@@ -315,6 +328,7 @@ static int send_sd_response(aa_t *a)
     pb_t sd, ch, sub, cfg, item;
     unsigned mw, mh, dpi; int vfile, rhd = driver_right();
     g_gps_off = gps_off();
+    g_sensors_on = sensors_on(); g_drv_moving = -1; g_pbrake = -1;
     memset(&sd, 0, sizeof sd);
     /* channel 2: sensor DRIVING_STATUS(13). NIGHT_DATA(10) is no longer announced: 1.0
        always reported "day", which overrides the phone's automatic day/night. Without the
@@ -325,6 +339,11 @@ static int send_sd_response(aa_t *a)
        stays good in tunnels, car parks and street canyons) is forwarded from the plugin,
        see input_drain(). The phone uses it for navigation instead of its own GPS. */
     if (!g_gps_off) { memset(&item, 0, sizeof item); pb_u(&item, 1, 1); pb_msg(&sub, 1, &item); }
+    /* SPEED(3) and PARKING_BRAKE(7), only with sensors.txt "on" (see sensors_on()). */
+    if (g_sensors_on) {
+        memset(&item, 0, sizeof item); pb_u(&item, 1, 3); pb_msg(&sub, 1, &item);
+        memset(&item, 0, sizeof item); pb_u(&item, 1, 7); pb_msg(&sub, 1, &item);
+    }
     pb_u(&ch, 1, CH_SENSOR); pb_msg(&ch, 2, &sub); pb_msg(&sd, 1, &ch);
     /* channel 3: video H.264 800x480, 30 fps (v19). Default: UI area 720x360 in the
        top-left corner (see aap_paths.h). video.txt overrides margins/dpi; then the UI is
@@ -371,14 +390,20 @@ static int send_sd_response(aa_t *a)
     return 0;
 }
 
-static void send_sensor_events(aa_t *a)
+/* DrivingStatus: 0 = UNRESTRICTED (parked), 31 = FULLY_RESTRICTED (moving). */
+static void send_driving_status(aa_t *a, int moving)
 {
     pb_t ev, s;
     memset(&ev, 0, sizeof ev); memset(&s, 0, sizeof s);
-    pb_u(&s, 1, 0);                    /* driving status UNRESTRICTED (parked) */
+    pb_u(&s, 1, moving ? 31 : 0);
     pb_msg(&ev, 13, &s);
     send_msg(a, CH_SENSOR, 0, SENSOR_EVENT, ev.b, ev.n);
-    a->lg("AA tx sensor event (driving=parked)");
+    g_drv_moving = moving;
+    a->lg("AA tx sensor event (driving=%s)", moving ? "moving" : "parked");
+}
+static void send_sensor_events(aa_t *a)
+{
+    send_driving_status(a, g_drv_moving > 0);
 }
 
 static int on_video(aa_t *a, int id, const unsigned char *p, size_t n)
@@ -467,6 +492,35 @@ static void input_drain(aa_t *a)
             send_msg(a, CH_SENSOR, 0, SENSOR_EVENT, ev.b, ev.n);
             if (++gps_sent == 1 || !(gps_sent & 63))
                 a->lg("V61 GPS -> phone #%u lat_e7=%d lon_e7=%d", gps_sent, lat_e7, lon_e7);
+            continue;
+        }
+        if (kind == CICAA_IN_SPEED || kind == CICAA_IN_PARKBRAKE) {
+            /* Vehicle sensors from the plugin (RHMI vehicle.speed / vehicle.parkingbrake),
+               only with sensors.txt "on". Speed assumed km/h (not car-tested):
+               SensorEvent{3 SpeedData{1 speed_e3 = m/s * 1000}}, parking brake
+               SensorEvent{7 ParkingBrakeData{1 bool}}. DRIVING_STATUS follows: moving from
+               5 km/h with the brake not applied, parked again at 0 km/h or brake applied. */
+            static unsigned spd_sent;
+            int moving = g_drv_moving > 0;
+            if (!g_sensors_on || !a->vframes) continue;
+            memset(&ev, 0, sizeof ev); memset(&item, 0, sizeof item);
+            if (kind == CICAA_IN_SPEED) {
+                if (code < 0 || code > 400) continue;
+                pb_s32(&item, 1, (code * 10000 + 18) / 36);   /* km/h -> m/s * 1000 */
+                pb_msg(&ev, 3, &item);
+                if (++spd_sent == 1 || !(spd_sent & 63)) a->lg("V62 speed -> phone #%u %d km/h", spd_sent, code);
+                if (code >= 5 && g_pbrake != 1) moving = 1;
+                else if (code == 0) moving = 0;
+            } else {
+                int pb = code != 0;
+                pb_u(&item, 1, (unsigned long)pb);
+                pb_msg(&ev, 7, &item);
+                if (pb != g_pbrake) a->lg("V62 parking brake -> phone %d", pb);
+                g_pbrake = pb;
+                if (pb) moving = 0;
+            }
+            send_msg(a, CH_SENSOR, 0, SENSOR_EVENT, ev.b, ev.n);
+            if (moving != g_drv_moving) send_driving_status(a, moving);
             continue;
         }
         memset(&ev, 0, sizeof ev); memset(&outer, 0, sizeof outer); memset(&item, 0, sizeof item);
