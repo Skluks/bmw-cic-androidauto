@@ -47,6 +47,8 @@ static const IbaXlat kXlatE60[] = {
     {0x08b9d460UL, 0x08b9c5d0UL},
     {0x08ba0b60UL, 0x08b9fcd0UL}, /* steering-wheel search keys: getter, handler */
     {0x08ba0bb0UL, 0x08b9fd20UL},
+    {0x08cc8960UL, 0x08cc7ab4UL}, /* gearbox: getter, handler (_ZTVN11CPxyVehicle8CGearBoxE slot 8) */
+    {0x08cc8a24UL, 0x08cc7b78UL},
     {0x08ce0fc4UL, 0x08ce0118UL},
     {0x08ce111cUL, 0x08ce0270UL},
     {0x08ce135cUL, 0x08ce04b0UL},
@@ -114,6 +116,8 @@ static const IbaXlat kXlatF30[] = {
     {0x08b9d460UL, 0x08b9d868UL},
     {0x08ba0b60UL, 0x08ba0f68UL}, /* steering-wheel search keys: getter, handler */
     {0x08ba0bb0UL, 0x08ba0fb8UL},
+    {0x08cc8960UL, 0x08cc8d68UL}, /* gearbox: getter, handler (_ZTVN11CPxyVehicle8CGearBoxE slot 8) */
+    {0x08cc8a24UL, 0x08cc8e2cUL},
     {0x08ce0fc4UL, 0x08ce13ccUL},
     {0x08ce111cUL, 0x08ce1524UL},
     {0x08ce135cUL, 0x08ce1764UL},

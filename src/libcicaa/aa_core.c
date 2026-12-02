@@ -343,6 +343,7 @@ static int send_sd_response(aa_t *a)
     if (g_sensors_on) {
         memset(&item, 0, sizeof item); pb_u(&item, 1, 3); pb_msg(&sub, 1, &item);
         memset(&item, 0, sizeof item); pb_u(&item, 1, 7); pb_msg(&sub, 1, &item);
+        memset(&item, 0, sizeof item); pb_u(&item, 1, 8); pb_msg(&sub, 1, &item);   /* GEAR */
     }
     pb_u(&ch, 1, CH_SENSOR); pb_msg(&ch, 2, &sub); pb_msg(&sd, 1, &ch);
     /* channel 3: video H.264 800x480, 30 fps (v19). Default: UI area 720x360 in the
@@ -492,6 +493,22 @@ static void input_drain(aa_t *a)
             send_msg(a, CH_SENSOR, 0, SENSOR_EVENT, ev.b, ev.n);
             if (++gps_sent == 1 || !(gps_sent & 63))
                 a->lg("V61 GPS -> phone #%u lat_e7=%d lon_e7=%d", gps_sent, lat_e7, lon_e7);
+            continue;
+        }
+        if (kind == CICAA_IN_GEAR) {
+            /* CPxyVehicle::CGearBox raw value from the plugin's proxy hook. Only 2 = reverse
+               is known (HmiMain's rear camera switches on at 2): sent as GearData REVERSE
+               (102), every other value as DRIVE (100). Sent on change and every 32nd update. */
+            static int gear_last = -1000; static unsigned gear_n;
+            int g = code == 2 ? 102 : 100;
+            if (!g_sensors_on || !a->vframes) continue;
+            if (g == gear_last && (++gear_n & 31)) continue;
+            if (g != gear_last) a->lg("V62 gear -> phone %d (raw %d)", g, code);
+            gear_last = g;
+            memset(&ev, 0, sizeof ev); memset(&item, 0, sizeof item);
+            pb_u(&item, 1, (unsigned long)g);
+            pb_msg(&ev, 8, &item);
+            send_msg(a, CH_SENSOR, 0, SENSOR_EVENT, ev.b, ev.n);
             continue;
         }
         if (kind == CICAA_IN_SPEED || kind == CICAA_IN_PARKBRAKE) {

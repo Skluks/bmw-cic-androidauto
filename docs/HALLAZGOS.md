@@ -160,7 +160,16 @@ este repo con GCC para SH4). Las direcciones marcadas *C16A* son de ese HmiMain
 - libcicaa: solo con `sensors.txt` = `on` (por defecto apagado) anuncia SPEED(3) y
   PARKING_BRAKE(7), envía SpeedData (m/s·1000) y ParkingBrakeData, y DRIVING_STATUS pasa a 31
   (restringido) desde 5 km/h sin freno de mano, y vuelve a 0 a 0 km/h o con freno puesto.
-- Marcha (GEAR): no hay fuente utilizable. `driving.gear` por RHMI y la vía CDS no dan datos
-  (apartado 7); queda la vía del proxy `CPxyVehicle::CGearBox`, sin investigar.
+- Marcha (GEAR): `driving.gear` por RHMI y CDS no dan datos (apartado 7). Vía que sí existe:
+  proxy `CPxyVehicle::CGearBox`, mismo esquema que las teclas skip (vtable slot 8 = handler,
+  getter `(this,int*)` con el mismo código: si válido, `*out = this[0x7c]`).
+  - Valor 2 = marcha atrás: verificado estáticamente, `CPDCRuekoController::onGearBox` (cámara
+    trasera) llama a este getter y se activa con 2. Los demás valores (0, 1, 3, …) sin decodificar.
+  - Direcciones (handler / getter), todas con los mismos bytes de código:
+    E9x 9283417A `0x08cc8a24` / `0x08cc8960`; E60 B1107-1121A `0x08cc7b78` / `0x08cc7ab4`;
+    F30 r76617 `0x08cc8e2c` / `0x08cc8d68`; C13 E90 `0x08bd4fd4` / `0x08bd4f84` (rama C13, sin
+    perfil en main). C16A y F10: sin binario, el hook no se instala (la comprobación falla).
+  - Plugin: hook instalado en el primer Connect solo con `sensors.txt` = on; registra `GEAR raw`
+    en cada cambio. libcicaa anuncia GEAR(8): 2 → REVERSE (102), cualquier otro → DRIVE (100).
 - Prueba en coche: logs on + `sensors.txt` on, mirar `SPEED raw=` parado / en marcha y
   `PARKBRAKE raw=` con freno puesto/suelto; en AA, el teclado/listas deben bloquearse en marcha.
