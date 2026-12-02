@@ -169,7 +169,13 @@ este repo con GCC para SH4). Las direcciones marcadas *C16A* son de ese HmiMain
     E9x 9283417A `0x08cc8a24` / `0x08cc8960`; E60 B1107-1121A `0x08cc7b78` / `0x08cc7ab4`;
     F30 r76617 `0x08cc8e2c` / `0x08cc8d68`; C13 E90 `0x08bd4fd4` / `0x08bd4f84` (rama C13, sin
     perfil en main). C16A y F10: sin binario, el hook no se instala (la comprobación falla).
-  - Plugin: hook instalado en el primer Connect solo con `sensors.txt` = on; registra `GEAR raw`
-    en cada cambio. libcicaa anuncia GEAR(8): 2 → REVERSE (102), cualquier otro → DRIVE (100).
+  - `CPxyVehicle::CGearIndicator`: marcha que muestra el cuadro (también con cambio manual, donde
+    CGearBox no sabe la marcha). Mismo esquema; el handler decodifica un solo valor en `this+0x7c`.
+    Handler / getter: E9x `0x08cd5a28` / `0x08cd5964`; E60 `0x08cd4b7c` / `0x08cd4ab8`;
+    F30 `0x08cd5e30` / `0x08cd5d6c`; C13 handler `0x08bde268`, getter con otro código (no puesto).
+    Significado de los valores sin verificar (se supone 1..6 = marcha).
+  - Plugin: hooks instalados en el primer Connect solo con `sensors.txt` = on; registran
+    `GEAR raw` / `GEARIND raw` en cada cambio. libcicaa anuncia GEAR(8): CGearBox 2 → REVERSE (102);
+    si no, indicador 1..10 → esa marcha; si no, DRIVE (100).
 - Prueba en coche: logs on + `sensors.txt` on, mirar `SPEED raw=` parado / en marcha y
   `PARKBRAKE raw=` con freno puesto/suelto; en AA, el teclado/listas deben bloquearse en marcha.

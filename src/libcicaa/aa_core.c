@@ -495,15 +495,19 @@ static void input_drain(aa_t *a)
                 a->lg("V61 GPS -> phone #%u lat_e7=%d lon_e7=%d", gps_sent, lat_e7, lon_e7);
             continue;
         }
-        if (kind == CICAA_IN_GEAR) {
-            /* CPxyVehicle::CGearBox raw value from the plugin's proxy hook. Only 2 = reverse
-               is known (HmiMain's rear camera switches on at 2): sent as GearData REVERSE
-               (102), every other value as DRIVE (100). Sent on change and every 32nd update. */
-            static int gear_last = -1000; static unsigned gear_n;
-            int g = code == 2 ? 102 : 100;
+        if (kind == CICAA_IN_GEAR || kind == CICAA_IN_GEARIND) {
+            /* Gear from the plugin's proxy hooks. CPxyVehicle::CGearBox: only 2 = reverse is
+               known (HmiMain's rear camera switches on at 2). CPxyVehicle::CGearIndicator: gear
+               shown in the cluster, also with a manual gearbox; assumed 1..6 = gear (not
+               verified). GearData: reverse -> REVERSE (102), indicator 1..10 -> that gear,
+               otherwise DRIVE (100). Sent on change and every 32nd update. */
+            static int gear_last = -1000, box = -1000, ind = -1000; static unsigned gear_n;
+            int g;
+            if (kind == CICAA_IN_GEAR) box = code; else ind = code;
+            g = box == 2 ? 102 : (ind >= 1 && ind <= 10) ? ind : 100;
             if (!g_sensors_on || !a->vframes) continue;
             if (g == gear_last && (++gear_n & 31)) continue;
-            if (g != gear_last) a->lg("V62 gear -> phone %d (raw %d)", g, code);
+            if (g != gear_last) a->lg("V62 gear -> phone %d (box %d, indicator %d)", g, box, ind);
             gear_last = g;
             memset(&ev, 0, sizeof ev); memset(&item, 0, sizeof item);
             pb_u(&item, 1, (unsigned long)g);

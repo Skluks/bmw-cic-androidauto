@@ -1483,16 +1483,22 @@ struct KeyHook {
 static int key_hook_mfl(void*, void*);
 static int key_hook_panel(void*, void*);
 static int gear_hook(void*, void*);
+static int gearind_hook(void*, void*);
 /* Entry 2: CPxyVehicle::CGearBox, same proxy layout as the keys (slot 8 handler, getter
  * (this, int*) with the same code). Value 2 = reverse: HmiMain's own rear camera
  * (CPDCRuekoController::onGearBox) calls this getter and switches on at 2; the other
  * values are not decoded yet (logged as "GEAR raw"). Found in E9x 9283417A, E60 and F30
  * (iba_profiles.h); C16A/F10 binaries not available, so there the check fails and the
- * hook stays off. Installed only with sensors.txt "on". */
-static KeyHook g_kh[3] = {
+ * hook stays off. Installed only with sensors.txt "on".
+ * Entry 3: CPxyVehicle::CGearIndicator, the gear shown in the instrument cluster (also
+ * with a manual gearbox, where CGearBox does not know the gear). Same layout; its handler
+ * decodes one value into this+0x7c, which the getter returns. Meaning of the values not
+ * verified (assumed 1..6 = gear), logged as "GEARIND raw". E9x/E60/F30 only. */
+static KeyHook g_kh[4] = {
     {"_ZTVN22CPxyControlElementsMFL14CSearchSwitch1E", 0x08ba0bb0UL, 0x08ba0b60UL, &key_hook_mfl, 0, "KEY mfl"},
     {"_ZTVN17CPxyCECenterStack15CPushButtonSkipE", 0x08b935dcUL, 0x08b9358cUL, &key_hook_panel, 0, "KEY panel"},
     {"_ZTVN11CPxyVehicle8CGearBoxE", 0x08cc8a24UL, 0x08cc8960UL, &gear_hook, 0, "GEAR"},
+    {"_ZTVN11CPxyVehicle14CGearIndicatorE", 0x08cd5a28UL, 0x08cd5964UL, &gearind_hook, 0, "GEARIND"},
 };
 static int g_keys_tried = 0, g_key_held = 0;
 static void key_forward(int v) {
@@ -1519,14 +1525,17 @@ static int key_hook(int which, void* self, void* msg) {
 static int key_hook_mfl(void* self, void* msg) { return key_hook(0, self, msg); }
 static int key_hook_panel(void* self, void* msg) { return key_hook(1, self, msg); }
 static int g_gear_raw = -1000;
-static int gear_hook(void* self, void* msg) {
-    int rc = ((MsgHandler)g_kh[2].orig)(self, msg);       /* CIC first, unchanged */
+static int g_gearind_raw = -1000;
+static int gear_value_hook(int which, int kind, int* last, void* self, void* msg) {
+    int rc = ((MsgHandler)g_kh[which].orig)(self, msg);   /* CIC first, unchanged */
     int v = -1000;
-    ((KeyGetter)g_kh[2].getter)(self, &v);
-    if (v != g_gear_raw) { g_gear_raw = v; alog_val("GEAR raw", v); }
-    if (v != -1000 && g_aa_input && g_aa_busy && g_aa_busy()) g_aa_input(CICAA_IN_GEAR, v, 0);
+    ((KeyGetter)g_kh[which].getter)(self, &v);
+    if (v != *last) { *last = v; alog_val(which == 2 ? "GEAR raw" : "GEARIND raw", v); }
+    if (v != -1000 && g_aa_input && g_aa_busy && g_aa_busy()) g_aa_input(kind, v, 0);
     return rc;
 }
+static int gear_hook(void* self, void* msg) { return gear_value_hook(2, CICAA_IN_GEAR, &g_gear_raw, self, msg); }
+static int gearind_hook(void* self, void* msg) { return gear_value_hook(3, CICAA_IN_GEARIND, &g_gearind_raw, self, msg); }
 static int sensors_enabled() {
     char b[4] = {0, 0, 0, 0};
     int f = open(AAP_SENSORS_TXT, 0 /* O_RDONLY */);
@@ -1587,21 +1596,21 @@ static void keys_install() {
     g_keys_tried = 1;
     iba_profile_select();                                  /* iba_a() needs the build profile */
     void* self = dlopen(0, 2);
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 4; ++k) {
         KeyHook& h = g_kh[k];
-        if (k == 2 && !sensors_enabled()) { alog("gear hook off (sensors.txt)"); continue; }
+        if (k >= 2 && !sensors_enabled()) { alog("gear hook off (sensors.txt)"); continue; }
         unsigned long* vt = self ? (unsigned long*)dlsym(self, h.vtable) : 0;
         unsigned long* slot = vt ? vt + 8 : 0;             /* vtable symbol + 32 bytes */
         h.orig = iba_a(h.orig); h.getter = iba_a(h.getter);  /* this HmiMain build */
         const unsigned long* g = (const unsigned long*)h.getter;
         int ok = slot && *slot == h.orig && g[0] == kKeyGetterSig[0] && g[1] == kKeyGetterSig[1] && g[2] == kKeyGetterSig[2];
         if (ok) { h.slot = slot; *slot = (unsigned long)h.hook; }   /* one aligned store */
-        alog_val(k == 2 ? "gear hook" : k ? "keys panel hook" : "keys mfl hook", ok ? 1 : slot ? (int)*slot : 0);
+        alog_val(k == 3 ? "gear indicator hook" : k == 2 ? "gear hook" : k ? "keys panel hook" : "keys mfl hook", ok ? 1 : slot ? (int)*slot : 0);
     }
     ptt_install(self);
 }
 static void keys_restore() {
-    for (int k = 0; k < 3; ++k) if (g_kh[k].slot) { *g_kh[k].slot = g_kh[k].orig; g_kh[k].slot = 0; }
+    for (int k = 0; k < 4; ++k) if (g_kh[k].slot) { *g_kh[k].slot = g_kh[k].orig; g_kh[k].slot = 0; }
     if (g_ptt_slot) { *g_ptt_slot = g_ptt_orig; g_ptt_slot = 0; }
 }
 

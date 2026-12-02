@@ -63,6 +63,7 @@
 #define CICAA_IN_SPEED    10  /* code = raw value of RHMI vehicle.speed (assumed km/h), value 0 */
 #define CICAA_IN_PARKBRAKE 11 /* code = raw value of RHMI vehicle.parkingbrake (0 = released), value 0 */
 #define CICAA_IN_GEAR     12  /* code = raw CPxyVehicle::CGearBox value (2 = reverse), value 0 */
+#define CICAA_IN_GEARIND  13  /* code = raw CPxyVehicle::CGearIndicator value (cluster gear display), value 0 */
 #define AAP_GEOM_TXT  AAP_DIR "/geom.txt"           /* "sx sy sw sh dx dy dw dh": overrides the built-in geometry */
 #define AAP_VIDEO_TXT AAP_DIR "/video.txt"          /* "margin_w margin_h [dpi]" asked from the phone */
 #define AAP_MICVOICE_TXT AAP_DIR "/mic_voice.txt"   /* "N": fixed FACBMIC mic voice; "N auto": last auto-detected */
